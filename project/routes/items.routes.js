@@ -13,6 +13,103 @@ function asObjectId(id) {
   }
 }
 
+router.get("/stream", async (req, res) => {
+  try {
+    const db = getDb();
+    const collection = db.collection("items");
+
+    const limit = Math.min(Math.max(Number(req.query.limit) || 1000, 1), 5000);
+    const skip = Math.max(Number(req.query.skip) || 0, 0);
+
+    res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+
+    const cursor = collection
+      .find(
+        {},
+        {
+          projection: {
+            _id: 1,
+            name: 1,
+            price: 1,
+            category: 1,
+            createdAt: 1,
+          },
+        }
+      )
+      .skip(skip)
+      .limit(limit);
+
+    const cleanup = () => cursor.close().catch(() => {});
+    req.on("close", cleanup);
+
+    for await (const doc of cursor) {
+      res.write(`${JSON.stringify(doc)}\n`);
+    }
+
+    cleanup();
+    res.end();
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to stream items" });
+  }
+});
+
+router.get("/stats/category-prices", async (req, res) => {
+  try {
+    const db = getDb();
+    const collection = db.collection("items");
+
+    const match = {};
+    const numericBounds = {};
+    const minPrice = Number(req.query.minPrice);
+    if (Number.isFinite(minPrice)) {
+      numericBounds.$gte = minPrice;
+    }
+    const maxPrice = Number(req.query.maxPrice);
+    if (Number.isFinite(maxPrice)) {
+      numericBounds.$lte = maxPrice;
+    }
+    if (Object.keys(numericBounds).length > 0) {
+      match.price = numericBounds;
+    }
+
+    const pipeline = [];
+    if (Object.keys(match).length > 0) {
+      pipeline.push({ $match: match });
+    }
+    pipeline.push(
+      {
+        $group: {
+          _id: "$category",
+          totalItems: { $sum: 1 },
+          avgPrice: { $avg: "$price" },
+          minPrice: { $min: "$price" },
+          maxPrice: { $max: "$price" },
+          uniqueNames: { $addToSet: "$name" },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          category: { $ifNull: ["$_id", "uncategorized"] },
+          totalItems: 1,
+          avgPrice: { $round: ["$avgPrice", 2] },
+          minPrice: 1,
+          maxPrice: 1,
+          uniqueNamesCount: { $size: "$uniqueNames" },
+        },
+      },
+      { $sort: { totalItems: -1, category: 1 } }
+    );
+
+    const stats = await collection.aggregate(pipeline).toArray();
+    res.json(stats);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to aggregate item stats" });
+  }
+});
+
 router.get("/", async (req, res) => {
   try {
     const db = getDb();

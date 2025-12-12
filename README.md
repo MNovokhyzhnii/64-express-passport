@@ -39,21 +39,21 @@ node project/app.js
 
 ## Auth + Articles routes (`server.js`)
 
-- `POST /register` — body `{ email, password }`; creates user and logs them in (plain-text passwords for demo only).
-- `POST /login` — Passport local auth using email/password.
-- `POST /logout` — destroys the session.
-- `GET /protected` — requires an authenticated session.
-- `GET /articles` — reads all docs from the `articles` collection and renders a simple grid.
-- `GET /` — short usage hint.
+- `POST /register` - body `{ email, password }`; creates user and logs them in (plain-text passwords for demo only).
+- `POST /login` - Passport local auth using email/password.
+- `POST /logout` - destroys the session.
+- `GET /protected` - requires an authenticated session.
+- `GET /articles` - reads all docs from the `articles` collection and renders a simple grid.
+- `GET /` - short usage hint.
 
-## Items CRUD API (`project/app.js` → `project/routes/items.routes.js`)
+## Items CRUD API (`project/app.js` & `project/routes/items.routes.js`)
 
 Base path: `/items`
 
-- `GET /items?name=Test&fields=name,price,-_id` — find with optional filters (`name`, `category`, `minPrice`, `maxPrice`) and projection via `fields` (`field1,field2,-_id`).  
+- `GET /items?name=Test&fields=name,price,-_id` - find with optional filters (`name`, `category`, `minPrice`, `maxPrice`) and projection via `fields` (`field1,field2,-_id`).  
   **Response 200**: array of documents with requested fields.
 
-- `POST /items/one` — insert one document.  
+- `POST /items/one` - insert one document.  
   **Request**:
 
   ```bash
@@ -64,7 +64,7 @@ Base path: `/items`
 
   **Response 201**: `{ "message": "Item inserted", "insertedId": "<id>" }`
 
-- `POST /items/many` — insert multiple documents.  
+- `POST /items/many` - insert multiple documents.  
   **Request**:
 
   ```bash
@@ -75,7 +75,7 @@ Base path: `/items`
 
   **Response 201**: `{ "message": "Items inserted", "insertedCount": 2, "insertedIds": { ... } }`
 
-- `PATCH /items/one/:id` — update fields on a single document with `$set`.  
+- `PATCH /items/one/:id` - update fields on a single document with `$set`.  
   **Request**:
 
   ```bash
@@ -86,7 +86,7 @@ Base path: `/items`
 
   **Response 200**: `{ "matchedCount": 1, "modifiedCount": 1 }`
 
-- `PATCH /items/many` — update many with a filter.  
+- `PATCH /items/many` - update many with a filter.  
   **Request**:
 
   ```bash
@@ -97,7 +97,7 @@ Base path: `/items`
 
   **Response 200**: `{ "matchedCount": <n>, "modifiedCount": <n> }`
 
-- `PUT /items/one/:id` — replace a document completely.  
+- `PUT /items/one/:id` - replace a document completely.  
   **Request**:
 
   ```bash
@@ -108,10 +108,10 @@ Base path: `/items`
 
   **Response 200**: `{ "matchedCount": 1, "modifiedCount": 1 }`
 
-- `DELETE /items/one/:id` — delete one by id.  
+- `DELETE /items/one/:id` - delete one by id.  
   **Response 200**: `{ "deletedCount": 1 }`
 
-- `DELETE /items/many` — delete many matching a filter.  
+- `DELETE /items/many` - delete many matching a filter.  
   **Request**:
   ```bash
   curl -X DELETE http://localhost:3000/items/many \
@@ -119,6 +119,53 @@ Base path: `/items`
     -d '{ "filter": { "inStock": false } }'
   ```
   **Response 200**: `{ "deletedCount": <n> }`
+
+## Items API: Cursor + Aggregation routes
+
+- `GET /items/stream?limit=1000&skip=0` - streams documents as NDJSON using a MongoDB cursor (no large in-memory array). The stream stops after `limit` docs (max 5000) and respects `skip`.  
+  **Test:**  
+  ```bash
+  curl -N "http://localhost:3000/items/stream?limit=50&skip=10"
+  ```
+  **Response 200:** one JSON object per line with `_id,name,price,category,createdAt`.
+
+- `GET /items/stats/category-prices?minPrice=0&maxPrice=100` - aggregation pipeline grouped by `category`; returns total items, rounded average price, min/max price, and unique name count. Optional `minPrice`/`maxPrice` bounds apply to `price` before grouping.  
+  **Test:**  
+  ```bash
+  curl "http://localhost:3000/items/stats/category-prices?minPrice=1"
+  ```
+  **Response 200:**  
+  ```json
+  [
+    {
+      "category": "fruit",
+      "totalItems": 12,
+      "avgPrice": 2.14,
+      "minPrice": 1.02,
+      "maxPrice": 4.5,
+      "uniqueNamesCount": 5
+    }
+  ]
+  ```
+
+### Testing flow for new routes
+
+1) Seed data (one-off):  
+```bash
+curl -X POST http://localhost:3000/items/many \
+  -H "Content-Type: application/json" \
+  -d '[{"name":"Apple","price":1.5,"category":"fruit"},{"name":"Orange","price":2.0,"category":"fruit"},{"name":"Milk","price":3.0,"category":"dairy"}]'
+```
+2) Verify streaming cursor does not buffer all docs:  
+```bash
+curl -N "http://localhost:3000/items/stream?limit=2"
+```
+3) Verify aggregation results:  
+```bash
+curl "http://localhost:3000/items/stats/category-prices"
+curl "http://localhost:3000/items/stats/category-prices?minPrice=2&maxPrice=5"
+```
+Expect grouped stats with average/min/max per category.
 
 Notes:
 
